@@ -1,0 +1,52 @@
+# Builds a signed APK on every push and puts it on the rolling "latest-build" pre-release
+# (the v1.0.x releases and /releases/latest stay as they are).
+# Signing: repository secret PADBOARD_KEY_B64 holds the laptop's build\padboard-local.p12
+# (base64), so these builds install as updates over the laptop-built copy.
+name: APK
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK parts
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" > /dev/null
+      - name: Build
+        env:
+          KS_B64: ${{ secrets.PADBOARD_KEY_B64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then echo "::error::Secret PADBOARD_KEY_B64 is not set"; exit 1; fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/padboard.p12"
+          ver=$(grep -oP 'android:versionName="\K[^"]+' AndroidManifest.xml)
+          name="PadBoard-${ver}-${GITHUB_SHA::7}.apk"
+          KS_FILE="$RUNNER_TEMP/padboard.p12" ./build.sh "$RUNNER_TEMP/$name"
+          echo "APK=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+          echo "VER=$ver" >> "$GITHUB_ENV"
+      - name: Publish to latest-build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=latest-build
+          git tag -f "$tag" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$tag"
+          notes="PadBoard ${VER}, branch ${GITHUB_REF_NAME}, commit ${GITHUB_SHA::7}, built $(date -u '+%Y-%m-%d %H:%M UTC')."
+          if gh release view "$tag" > /dev/null 2>&1; then
+            for a in $(gh release view "$tag" --json assets -q '.assets[].name'); do gh release delete-asset "$tag" "$a" -y; done
+            gh release edit "$tag" --title "Latest build" --notes "$notes" --prerelease
+          else
+            gh release create "$tag" --title "Latest build" --notes "$notes" --prerelease --target "$GITHUB_SHA"
+          fi
+          gh release upload "$tag" "$APK" --clobber
