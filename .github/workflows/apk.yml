@@ -1,7 +1,7 @@
 # Builds a signed APK on every push and puts it on the rolling "latest-build" pre-release
 # (the v1.0.x releases and /releases/latest stay as they are).
-# Signing: repository secret PADBOARD_KEY_B64 holds the laptop's build\padboard-local.p12
-# (base64), so these builds install as updates over the laptop-built copy.
+# Signing: repository secrets PADBOARD_KEY_B64 (base64 of the PKCS12 key, alias padboard)
+# and PADBOARD_KS_PASS (its password). The laptop keeps a copy of the key for local builds.
 name: APK
 on:
   push:
@@ -27,6 +27,7 @@ jobs:
       - name: Build
         env:
           KS_B64: ${{ secrets.PADBOARD_KEY_B64 }}
+          KS_PASS: ${{ secrets.PADBOARD_KS_PASS }}
         run: |
           if [ -z "$KS_B64" ]; then echo "::error::Secret PADBOARD_KEY_B64 is not set"; exit 1; fi
           echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/padboard.p12"

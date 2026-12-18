@@ -9,7 +9,8 @@ sdk="${ANDROID_HOME:?set ANDROID_HOME}"
 jar="$sdk/platforms/android-36/android.jar"
 bt="$sdk/build-tools/35.0.0"
 : "${KS_FILE:?set KS_FILE to the signing key}"
-export KS_PASS="${KS_PASS:-padboard-local-build}"
+if [ -z "${KS_PASS:-}" ]; then KS_PASS=padboard-local-build; fi
+export KS_PASS
 
 build="$root/build"
 rm -rf "$build/symbols" "$build/classes" "$build/dex"
